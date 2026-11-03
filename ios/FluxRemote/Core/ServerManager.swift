@@ -166,8 +166,11 @@ class ServerManager {
     private func loadLocalServers() {
         if let data = UserDefaults.standard.data(forKey: serversKey),
            let decoded = try? JSONDecoder().decode([ServerConfig].self, from: data) {
-            self.servers = decoded
-            sortServers()
+            let sortedServers = decoded.sorted {
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+            clearStartupSelectionIfNeeded(for: sortedServers)
+            self.servers = sortedServers
         } else {
             // Migration for old single server config
             if let oldURL = UserDefaults.standard.string(forKey: "flux_remote_url") {
@@ -271,8 +274,9 @@ class ServerManager {
         
         if hasChangesFromCloud {
             isCloudUpdating = true
+            merged.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            clearStartupSelectionIfNeeded(for: merged)
             self.servers = merged
-            sortServers()
             saveLocalOnly()
             isCloudUpdating = false
             print("iCloud: Server list updated from cloud merge.")
@@ -473,6 +477,14 @@ class ServerManager {
     
     private func sortServers() {
         servers.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func clearStartupSelectionIfNeeded(for serverList: [ServerConfig]) {
+        guard serverList.count > 1,
+              !autoLoginLastServer,
+              authenticatedServerIds.isEmpty
+        else { return }
+        selectedServerId = nil
     }
     
     // MARK: - Reachability

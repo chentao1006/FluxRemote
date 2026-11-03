@@ -62,6 +62,18 @@ struct AppContainerView: View {
                                 }
                             }
                         }
+                    } else if let serverId = ServerManager.shared.selectedServerId,
+                              let server = ServerManager.shared.servers.first(where: { $0.id == serverId }),
+                              ServerManager.shared.reachabilityStatuses[serverId] != true {
+                        FluxLoginView(
+                            initialURL: server.url,
+                            initialServerName: server.name,
+                            serverId: server.id,
+                            onCancel: {
+                                ServerManager.shared.selectedServerId = nil
+                            }
+                        )
+                        .id(server.id)
                     } else {
                         NavigationStack {
                             ServerListView(selection: $selection)
@@ -177,7 +189,6 @@ struct AppContainerView: View {
 
     private var shouldShowStartupProgress: Bool {
         apiClient.isAutoLoggingIn ||
-        (apiClient.isLoading && ServerManager.shared.selectedServer?.autoLogin == true) ||
         shouldWaitForInitialServerStatus
     }
 

@@ -15,6 +15,7 @@ struct FluxLoginView: View {
     var initialURL: String? = nil
     var initialServerName: String? = nil
     var serverId: UUID? = nil
+    var onCancel: (() -> Void)? = nil
     @State private var isShowingScanner = false
     @State private var isShowingAndroidQRAlert = false
     @Environment(\.dismiss) private var dismiss
@@ -188,7 +189,13 @@ struct FluxLoginView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: {
+                    Button {
+                        if let onCancel {
+                            onCancel()
+                        } else {
+                            dismiss()
+                        }
+                    } label: {
                         Image(systemName: "xmark")
                             .foregroundStyle(.secondary)
                     }
@@ -265,7 +272,10 @@ struct FluxLoginView: View {
                     var cleanURL = initialURL
                     if cleanURL.hasSuffix("/") { cleanURL.removeLast() }
                     let targetURL = cleanURL
-                    if let existing = ServerManager.shared.servers.first(where: { 
+                    let existingById = serverId.flatMap { id in
+                        ServerManager.shared.servers.first { $0.id == id }
+                    }
+                    if let existing = existingById ?? ServerManager.shared.servers.first(where: {
                         var serverURL = $0.url
                         if serverURL.hasSuffix("/") { serverURL.removeLast() }
                         return serverURL == targetURL
