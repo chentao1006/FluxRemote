@@ -10,6 +10,9 @@ import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.http.*
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.ResponseBody
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
@@ -102,6 +105,14 @@ class RemoteAPIClient(val serverManager: ServerManager) {
     
     // Feature toggles and config state
     var features by mutableStateOf(FeatureToggles())
+    /**
+     * Whether the server has the PF firewall API. Servers deployed without config.example.json
+     * don't report `features.firewall`, so this is probed via /api/firewall (404 = not supported).
+     */
+    var firewallAvailable by mutableStateOf(false)
+
+    val isFirewallEnabled: Boolean
+        get() = firewallAvailable && features.firewall != false
     var aiConfig by mutableStateOf<AIConfig?>(null)
     var dashboardStats by mutableStateOf<RemoteSystemStats?>(null)
     var dashboardHistory = mutableListOf<MetricPoint>()
@@ -189,6 +200,7 @@ class RemoteAPIClient(val serverManager: ServerManager) {
                         aiConfig = settings.ai
                     }
                 }
+                refreshFirewallAvailability(server)
                 
                 return true
             }
@@ -196,6 +208,118 @@ class RemoteAPIClient(val serverManager: ServerManager) {
             e.printStackTrace()
         }
         return false
+    }
+
+    // Firewall
+
+    private val firewallJson = kotlinx.serialization.json.Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val firewallErrorCodes = setOf(
+        "unauthorized", "forbidden", "setup_required", "permission_denied", "upgrade_required",
+        "unavailable", "conflict", "management_access", "invalid_request", "unsupported_media_type",
+        "request_size", "policy", "rule", "rule_limit", "port", "sources", "source_address"
+    )
+
+    /**
+     * Calls /api/firewall. GET reads status, PUT applies a policy, POST installs the PF helper
+     * on the server Mac. Throws [FirewallRequestException] with a web-compatible error code.
+     */
+    suspend fun firewallRequest(
+        method: String = "GET",
+        body: FirewallApplyRequest? = null,
+        allowRelogin: Boolean = true
+    ): FirewallStatus = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val server = serverManager.getSelectedServer() ?: throw FirewallRequestException("unavailable")
+        val url = server.baseURL.toHttpUrlOrNull()?.resolve("api/firewall")
+            ?: throw FirewallRequestException("unavailable")
+
+        // The helper may take up to 25s; installation waits for an admin prompt on the Mac.
+        val timeout = if (method == "POST") 200L else 40L
+        val client = okHttpClient.newBuilder()
+            .readTimeout(timeout, TimeUnit.SECONDS)
+            .callTimeout(timeout + 10, TimeUnit.SECONDS)
+            .build()
+
+        val builder = okhttp3.Request.Builder().url(url).header("Cache-Control", "no-cache")
+        if (method != "GET") {
+            // PUT/POST are guarded by a same-origin check on the server.
+            val defaultPort = okhttp3.HttpUrl.defaultPort(url.scheme)
+            val host = if (url.host.contains(":")) "[${url.host}]" else url.host
+            val port = if (url.port == defaultPort) "" else ":${url.port}"
+            builder.header("Origin", "${url.scheme}://$host$port")
+        }
+        val requestBody = body?.let {
+            firewallJson.encodeToString(FirewallApplyRequest.serializer(), it)
+                .toRequestBody("application/json".toMediaType())
+        } ?: if (method == "GET") null else ByteArray(0).toRequestBody(null)
+        builder.method(method, requestBody)
+
+        val (status, text) = try {
+            client.newCall(builder.build()).execute().use { it.code to it.body?.string().orEmpty() }
+        } catch (e: Exception) {
+            throw FirewallRequestException("unavailable")
+        }
+        val json = try {
+            firewallJson.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject
+        } catch (_: Exception) {
+            null
+        }
+
+        if (status in 200..299) {
+            return@withContext try {
+                firewallJson.decodeFromString(FirewallStatus.serializer(), text)
+            } catch (_: Exception) {
+                throw FirewallRequestException(if (json?.containsKey("policy") == true) "upgrade_required" else "unavailable")
+            }
+        }
+
+        if (status == 401 && allowRelogin && server.autoLogin) {
+            val username = server.username
+            val password = serverManager.getPassword(server.id)
+            if (username != null && password != null &&
+                login(mapOf("username" to username, "password" to password), server)
+            ) {
+                return@withContext firewallRequest(method, body, allowRelogin = false)
+            }
+        }
+
+        val raw = (json?.get("error") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+        val code = when {
+            raw == "request" || raw == "invalid" -> "invalid_request"
+            raw == "Unauthorized" || raw == "Invalid token" -> "unauthorized"
+            raw != null && raw in firewallErrorCodes -> raw
+            status == 401 -> "unauthorized"
+            status == 403 -> "forbidden"
+            status == 404 -> "not_supported"
+            status == 413 -> "request_size"
+            status == 415 -> "unsupported_media_type"
+            else -> "unavailable"
+        }
+        throw FirewallRequestException(code)
+    }
+
+    suspend fun refreshFirewallAvailability(forServer: ServerConfig? = null) {
+        if (features.firewall != null) {
+            firewallAvailable = true
+            return
+        }
+        firewallAvailable = false
+        val server = forServer ?: serverManager.getSelectedServer() ?: return
+        val url = server.baseURL.toHttpUrlOrNull()?.resolve("api/firewall") ?: return
+        val status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                okHttpClient.newBuilder().readTimeout(30, TimeUnit.SECONDS).build()
+                    .newCall(okhttp3.Request.Builder().url(url).build())
+                    .execute().use { it.code }
+            } catch (_: Exception) {
+                null
+            }
+        } ?: return
+        // 401 means we couldn't tell; anything else (incl. 503 setup_required) means the route exists.
+        if (status != 401) firewallAvailable = status != 404
     }
 
     suspend fun fetchStats(server: ServerConfig): RemoteSystemStats? {

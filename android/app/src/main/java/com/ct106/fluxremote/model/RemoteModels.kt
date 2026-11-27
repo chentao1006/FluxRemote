@@ -366,6 +366,7 @@ data class FeatureToggles(
     var monitor: Boolean? = null,
     var processes: Boolean? = null,
     var ports: Boolean? = null,
+    var firewall: Boolean? = null,
     var logs: Boolean? = null,
     var configs: Boolean? = null,
     var launchagent: Boolean? = null,
@@ -401,3 +402,39 @@ data class ScreenshotResponse(
     val data: String? = null,
     val error: String? = null
 )
+
+// Firewall (PF)
+
+@Serializable
+data class FirewallRule(
+    val enabled: Boolean = true,
+    val action: String = "allow",          // "allow" | "deny"
+    @SerialName("protocol") val proto: String = "tcp", // "tcp" | "udp" | "tcp/udp"
+    val sources: List<String> = listOf("any"),
+    val ports: String = "",
+    val description: String = ""
+)
+
+@Serializable
+data class FirewallPolicy(
+    val version: Int = 1,
+    val enabled: Boolean,
+    val rules: List<FirewallRule>
+)
+
+@Serializable
+data class FirewallStatus(
+    val policy: FirewallPolicy,
+    val revision: String,
+    val pfEnabled: Boolean,
+    val attached: Boolean,
+    val inSync: Boolean
+)
+
+@Serializable
+data class FirewallApplyRequest(
+    val revision: String,
+    val policy: FirewallPolicy
+)
+
+class FirewallRequestException(val code: String) : Exception(code)

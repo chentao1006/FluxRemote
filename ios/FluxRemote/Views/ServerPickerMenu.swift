@@ -23,7 +23,6 @@ struct ServerPickerMenu: View {
                 )) {
                     Text(server.name)
                 }
-                .disabled(ServerManager.shared.reachabilityStatuses[server.id] == true)
             }
             
             Divider()

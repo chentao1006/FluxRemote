@@ -166,6 +166,9 @@ fun SettingsScreen(
                     item { FeatureToggle(stringResource(R.string.dashboard), features.monitor ?: true) { v -> saveSettings(settings!!.copy(features = features.copy(monitor = v))) } }
                     item { FeatureToggle(stringResource(R.string.process_mgmt), features.processes ?: true) { v -> saveSettings(settings!!.copy(features = features.copy(processes = v))) } }
                     item { FeatureToggle(stringResource(R.string.ports_mgmt), features.ports ?: true) { v -> saveSettings(settings!!.copy(features = features.copy(ports = v))) } }
+                    if (features.firewall != null || apiClient.firewallAvailable) {
+                        item { FeatureToggle(stringResource(R.string.firewall_title), features.firewall ?: true) { v -> saveSettings(settings!!.copy(features = features.copy(firewall = v))) } }
+                    }
                     item { FeatureToggle(stringResource(R.string.logs_mgmt), features.logs ?: true) { v -> saveSettings(settings!!.copy(features = features.copy(logs = v))) } }
                     item { FeatureToggle(stringResource(R.string.configs_mgmt), features.configs ?: true) { v -> saveSettings(settings!!.copy(features = features.copy(configs = v))) } }
                     item { FeatureToggle(stringResource(R.string.launchagents_mgmt), features.launchagent ?: true) { v -> saveSettings(settings!!.copy(features = features.copy(launchagent = v))) } }

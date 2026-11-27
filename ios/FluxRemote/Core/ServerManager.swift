@@ -96,6 +96,7 @@ class ServerManager {
     private var isCloudUpdating = false
     private var isInitialCloudSyncDone = false
     private var hasSuccessfullySyncedAtLeastOnce = false
+    private var cloudServerIdsFromLastCompleteSync: Set<UUID>?
     
     var sharedAIConfig: AIConfig? {
         didSet {
@@ -198,7 +199,10 @@ class ServerManager {
         var hasChangesFromCloud = false
         var serversToUploadBack: [ServerConfig] = []
         
-        if isComplete { hasSuccessfullySyncedAtLeastOnce = true }
+        if isComplete {
+            hasSuccessfullySyncedAtLeastOnce = true
+            cloudServerIdsFromLastCompleteSync = Set(cloudServers.map(\.id))
+        }
         
         print("iCloud: Starting merge with \(cloudServers.count) cloud servers. Complete: \(isComplete), InitialSyncDone: \(isInitialCloudSyncDone)")
         
@@ -381,6 +385,8 @@ class ServerManager {
         let wasSelected = (selectedServerId == server.id)
         servers.removeAll { $0.id == server.id }
         authenticatedServerIds.remove(server.id)
+        reachabilityStatuses.removeValue(forKey: server.id)
+        refreshingReachabilityServerIds.remove(server.id)
         localPasswords.removeValue(forKey: server.id)
         savePasswords()
         
@@ -393,6 +399,13 @@ class ServerManager {
             selectedServerId = servers.first?.id
         }
         saveServers()
+    }
+
+    func canRemoveServer(_ server: ServerConfig) -> Bool {
+        guard server.isLauncher else { return true }
+        if reachabilityStatuses[server.id] == true { return true }
+        guard let cloudServerIdsFromLastCompleteSync else { return false }
+        return !cloudServerIdsFromLastCompleteSync.contains(server.id)
     }
     
     // loadLocalServers replaces the problematic loadServers to avoid blocking launch screen
@@ -658,8 +671,7 @@ class CloudSyncManager {
         query.disableUpdates()
         let results = query.results as! [NSMetadataItem]
         query.enableUpdates()
-        
-        if results.isEmpty { return }
+        let isDiscoveryComplete = !query.isGathering
         
         print("iCloud: Query found \(results.count) potential server files.")
         
@@ -708,7 +720,7 @@ class CloudSyncManager {
         }.value
         
         if !allServers.0.isEmpty || results.isEmpty {
-            onCloudDataChanged?(allServers.0, allServers.1)
+            onCloudDataChanged?(allServers.0, allServers.1 && isDiscoveryComplete)
         }
     }
     

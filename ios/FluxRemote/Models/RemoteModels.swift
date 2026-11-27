@@ -415,6 +415,7 @@ struct FeatureToggles: Codable {
     var monitor: Bool?
     var processes: Bool?
     var ports: Bool?
+    var firewall: Bool?
     var logs: Bool?
     var configs: Bool?
     var launchagent: Bool?
@@ -446,4 +447,46 @@ struct ScreenshotResponse: Codable {
     let success: Bool
     let data: String? // Base64 encoded image
     let error: String?
+}
+
+// MARK: - Firewall (PF)
+
+struct FirewallRule: Codable, Equatable {
+    var enabled: Bool
+    var action: String          // "allow" | "deny"
+    var proto: String           // "tcp" | "udp" | "tcp/udp"
+    var sources: [String]       // ["any"] or canonical CIDRs
+    var ports: String           // "*" or "80,443,8000-8010"
+    var description: String
+
+    enum CodingKeys: String, CodingKey {
+        case enabled, action, proto = "protocol", sources, ports, description
+    }
+
+    static func blank() -> FirewallRule {
+        FirewallRule(enabled: true, action: "allow", proto: "tcp", sources: ["any"], ports: "", description: "")
+    }
+}
+
+struct FirewallPolicy: Codable, Equatable {
+    var version: Int = 1
+    var enabled: Bool
+    var rules: [FirewallRule]
+}
+
+struct FirewallStatus: Codable {
+    let policy: FirewallPolicy
+    let revision: String
+    let pfEnabled: Bool
+    let attached: Bool
+    let inSync: Bool
+}
+
+struct FirewallApplyRequest: Encodable {
+    let revision: String
+    let policy: FirewallPolicy
+}
+
+struct FirewallRequestError: Error {
+    let code: String
 }

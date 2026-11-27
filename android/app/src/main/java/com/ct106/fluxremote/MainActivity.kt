@@ -191,6 +191,7 @@ fun MainNavigation(serverManager: ServerManager, apiClient: RemoteAPIClient) {
                             response.body()?.data?.features?.let {
                                 apiClient.features = it
                             }
+                            apiClient.refreshFirewallAvailability()
                         }
                     } catch (e: Exception) {
                         e.printStackTrace()
@@ -320,6 +321,7 @@ fun MainNavigation(serverManager: ServerManager, apiClient: RemoteAPIClient) {
                             DrawerMenuItem(stringResource(R.string.terminal_title), "terminal", Icons.Default.PlayCircle, "sidebar.systemTools"),
                             if (features.processes ?: true) DrawerMenuItem(stringResource(R.string.process_mgmt), "process", Icons.Default.Memory, "sidebar.systemTools") else null,
                             if (features.ports ?: true) DrawerMenuItem(stringResource(R.string.ports_mgmt), "ports", Icons.Default.Lan, "sidebar.systemTools") else null,
+                            if (apiClient.isFirewallEnabled) DrawerMenuItem(stringResource(R.string.firewall_title), "firewall", Icons.Default.Shield, "sidebar.systemTools") else null,
                             if (features.logs ?: true) DrawerMenuItem(stringResource(R.string.logs_mgmt), "logs", Icons.Default.Description, "sidebar.systemTools") else null,
                             if (features.configs ?: true) DrawerMenuItem(stringResource(R.string.configs_mgmt), "configs", Icons.Default.Tune, "sidebar.systemTools") else null,
                             
@@ -480,6 +482,15 @@ fun MainNavigation(serverManager: ServerManager, apiClient: RemoteAPIClient) {
                 }
                 composable("ports") {
                     PortsScreen(
+                        apiClient = apiClient,
+                        serverManager = serverManager,
+                        onSelectServer = selectServerFromSwitcher,
+                        onManageServers = manageServers,
+                        onBack = { scope.launch { drawerState.open() } }
+                    )
+                }
+                composable("firewall") {
+                    FirewallScreen(
                         apiClient = apiClient,
                         serverManager = serverManager,
                         onSelectServer = selectServerFromSwitcher,

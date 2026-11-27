@@ -86,6 +86,7 @@ struct PortModuleView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .tint(Color("AccentColor"))
 
             if isLoading && groups.isEmpty {
                 LoadingView()

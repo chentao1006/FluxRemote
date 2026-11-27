@@ -1,7 +1,7 @@
 import Foundation
 
 enum NavigationItem: String, CaseIterable, Identifiable {
-    case monitor, processes, ports, logs, configs, launchagent, docker, nginx, settings, servers, about, more
+    case monitor, processes, ports, firewall, logs, configs, launchagent, docker, nginx, settings, servers, about, more
     
     var id: String { self.rawValue }
     
@@ -10,6 +10,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         case .monitor: return "sidebar.monitor"
         case .processes: return "sidebar.processes"
         case .ports: return "sidebar.ports"
+        case .firewall: return "sidebar.firewall"
         case .logs: return "sidebar.logs"
         case .configs: return "sidebar.configs"
         case .launchagent: return "sidebar.launchagent"
@@ -27,6 +28,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         case .monitor: return "waveform.path.ecg.rectangle.fill"
         case .processes: return "cpu.fill"
         case .ports: return "network"
+        case .firewall: return "shield.lefthalf.filled"
         case .logs: return "long.text.page.and.pencil.fill"
         case .configs: return "document.badge.gearshape.fill"
         case .launchagent: return "paperplane.fill"

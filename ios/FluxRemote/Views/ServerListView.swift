@@ -286,14 +286,15 @@ struct ServerRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(ServerManager.shared.reachabilityStatuses[server.id] == true)
         .swipeActions(edge: .trailing) {
-            if !server.isLauncher {
+            if ServerManager.shared.canRemoveServer(server) {
                 Button(role: .destructive, action: onDelete) {
                     Label(languageManager.t("common.delete"), systemImage: "trash")
                 }
                 .tint(.red)
-                
+            }
+
+            if !server.isLauncher {
                 Button(action: onEdit) {
                     Label(languageManager.t("common.edit"), systemImage: "pencil")
                 }

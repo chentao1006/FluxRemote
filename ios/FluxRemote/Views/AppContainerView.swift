@@ -63,8 +63,7 @@ struct AppContainerView: View {
                             }
                         }
                     } else if let serverId = ServerManager.shared.selectedServerId,
-                              let server = ServerManager.shared.servers.first(where: { $0.id == serverId }),
-                              ServerManager.shared.reachabilityStatuses[serverId] != true {
+                              let server = ServerManager.shared.servers.first(where: { $0.id == serverId }) {
                         FluxLoginView(
                             initialURL: server.url,
                             initialServerName: server.name,
@@ -177,8 +176,6 @@ struct AppContainerView: View {
                     }
             }
         }
-        .onChange(of: ServerManager.shared.selectedServerId) { checkOfflineStatus() }
-        .onChange(of: ServerManager.shared.servers) { checkOfflineStatus() }
         .onChange(of: ServerManager.shared.isInitializing) { attemptInitialServerEntryIfReady() }
         .onChange(of: ServerManager.shared.isCheckingReachability) { attemptInitialServerEntryIfReady() }
         .onChange(of: ServerManager.shared.reachabilityStatuses) { _, _ in attemptInitialServerEntryIfReady() }
@@ -253,14 +250,6 @@ struct AppContainerView: View {
 
         if !isOffline {
             apiClient.switchServer(to: server)
-        }
-    }
-
-    private func checkOfflineStatus() {
-        if apiClient.isAuthenticated,
-           let sid = ServerManager.shared.selectedServerId,
-           ServerManager.shared.reachabilityStatuses[sid] == true {
-            showingServerManagement = true
         }
     }
 
@@ -375,7 +364,7 @@ struct AppContainerView: View {
 
     private var moreView: some View {
         let visibleItems = visiblePrimaryTabs
-        let systemItems = [NavigationItem.processes, .ports, .logs, .configs].filter { isFeatureEnabled(for: $0) && !visibleItems.contains($0) }
+        let systemItems = [NavigationItem.processes, .ports, .firewall, .logs, .configs].filter { isFeatureEnabled(for: $0) && !visibleItems.contains($0) }
         let serviceItems = [NavigationItem.launchagent, .docker, .nginx].filter { isFeatureEnabled(for: $0) && !visibleItems.contains($0) }
 
         return List {
@@ -451,7 +440,7 @@ struct AppContainerView: View {
     }
 
     private var primaryTabCandidates: [NavigationItem] {
-        [.processes, .ports, .logs, .configs, .launchagent, .docker, .nginx]
+        [.processes, .ports, .firewall, .logs, .configs, .launchagent, .docker, .nginx]
     }
 
     private var visiblePrimaryTabs: [NavigationItem] {
@@ -506,7 +495,6 @@ struct AppContainerView: View {
                         )) {
                             Text(server.name)
                         }
-                        .disabled(ServerManager.shared.reachabilityStatuses[server.id] == true)
                     }
 
                     Divider()
@@ -543,6 +531,7 @@ struct AppContainerView: View {
             Section(languageManager.t("sidebar.systemTools")) {
                 if isFeatureEnabled(for: .processes) { tabRow(for: .processes) }
                 if isFeatureEnabled(for: .ports) { tabRow(for: .ports) }
+                if isFeatureEnabled(for: .firewall) { tabRow(for: .firewall) }
                 if isFeatureEnabled(for: .logs) { tabRow(for: .logs) }
                 if isFeatureEnabled(for: .configs) { tabRow(for: .configs) }
             }
@@ -568,6 +557,7 @@ struct AppContainerView: View {
         case .monitor: return apiClient.features.monitor ?? true
         case .processes: return apiClient.features.processes ?? true
         case .ports: return apiClient.features.ports ?? true
+        case .firewall: return apiClient.isFirewallEnabled
         case .logs: return apiClient.features.logs ?? true
         case .configs: return apiClient.features.configs ?? true
         case .launchagent: return apiClient.features.launchagent ?? true
@@ -582,7 +572,7 @@ struct AppContainerView: View {
 
     private func shouldShowServerPicker(for item: NavigationItem) -> Bool {
         switch item {
-        case .monitor, .processes, .ports, .logs, .configs, .launchagent, .docker, .nginx:
+        case .monitor, .processes, .ports, .firewall, .logs, .configs, .launchagent, .docker, .nginx:
             return true
         case .settings, .servers, .about, .more:
             return false
@@ -602,6 +592,7 @@ struct AppContainerView: View {
         case .monitor: DashboardView(selection: $selection)
         case .processes: ProcessListView(selection: $selection)
         case .ports: PortModuleView(selection: $selection)
+        case .firewall: FirewallModuleView(selection: $selection)
         case .logs: LogModuleView(selection: $selection)
         case .configs: ConfigsModuleView(selection: $selection)
         case .launchagent: LaunchAgentModuleView(selection: $selection)

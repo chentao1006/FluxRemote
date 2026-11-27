@@ -49,6 +49,9 @@ struct SettingsView: View {
                 Section {
                     Toggle(languageManager.t("sidebar.processes"), isOn: featureBinding(\.processes))
                     Toggle(languageManager.t("sidebar.ports"), isOn: featureBinding(\.ports))
+                    if serverSettings?.features?.firewall != nil || apiClient.firewallAvailable {
+                        Toggle(languageManager.t("sidebar.firewall"), isOn: featureBinding(\.firewall))
+                    }
                     Toggle(languageManager.t("sidebar.logs"), isOn: featureBinding(\.logs))
                     Toggle(languageManager.t("sidebar.configs"), isOn: featureBinding(\.configs))
                     Toggle(languageManager.t("sidebar.launchagent"), isOn: featureBinding(\.launchagent))

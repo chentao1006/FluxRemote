@@ -23,6 +23,13 @@ class RemoteAPIClient {
     var isLoading: Bool = false
     var errorMessage: String?
     var features: FeatureToggles = FeatureToggles()
+    /// Whether the server has the PF firewall API. Servers deployed without config.example.json
+    /// don't report `features.firewall`, so this is probed via /api/firewall (404 = not supported).
+    var firewallAvailable = false
+
+    var isFirewallEnabled: Bool {
+        firewallAvailable && features.firewall != false
+    }
     var aiConfig: AIConfig?
     var languageManager: AppLanguageManager?
     var isAutoLoggingIn: Bool { currentLoginTask != nil }
@@ -76,6 +83,7 @@ class RemoteAPIClient {
         self.portSummary = .empty
         self.configItems = []
         self.features = FeatureToggles()
+        self.firewallAvailable = false
         // self.aiConfig remains from shared config
         
         ServerManager.shared.selectServer(server)
@@ -369,6 +377,111 @@ class RemoteAPIClient {
         } catch {
             print("Fetch settings for features failed: \(error)")
         }
+        await refreshFirewallAvailability()
+    }
+
+    func refreshFirewallAvailability() async {
+        if features.firewall != nil {
+            firewallAvailable = true
+            return
+        }
+        guard let baseURL, let url = URL(string: "api/firewall", relativeTo: baseURL) else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (_, response) = try? await session.data(for: request),
+              let status = (response as? HTTPURLResponse)?.statusCode else { return }
+        // 401 means we couldn't tell; anything else (incl. 503 setup_required) means the route exists.
+        if status != 401 {
+            firewallAvailable = status != 404
+        }
+    }
+
+    // MARK: - Firewall
+
+    private static let firewallErrorCodes: Set<String> = [
+        "unauthorized", "forbidden", "setup_required", "permission_denied", "upgrade_required",
+        "unavailable", "conflict", "management_access", "invalid_request", "unsupported_media_type",
+        "request_size", "policy", "rule", "rule_limit", "port", "sources", "source_address"
+    ]
+
+    /// Calls /api/firewall. GET reads status, PUT applies a policy, POST installs the
+    /// PF helper on the server Mac. Throws `FirewallRequestError` with a web-compatible code.
+    func firewallRequest(method: String = "GET", body: FirewallApplyRequest? = nil, allowRelogin: Bool = true) async throws -> FirewallStatus {
+        guard let baseURL, let url = URL(string: "api/firewall", relativeTo: baseURL) else {
+            throw FirewallRequestError(code: "unavailable")
+        }
+
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = method
+        // The helper may take up to 25s; installation waits for an admin prompt on the Mac.
+        urlRequest.timeoutInterval = method == "POST" ? 200 : 40
+        urlRequest.cachePolicy = .reloadIgnoringLocalCacheData
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        urlRequest.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        urlRequest.setValue("FluxRemote/1.0", forHTTPHeaderField: "User-Agent")
+
+        // PUT/POST are guarded by a same-origin check on the server.
+        if method != "GET", let scheme = url.scheme, let host = url.host {
+            let defaultPort = scheme == "https" ? 443 : 80
+            let portPart = url.port.map { $0 == defaultPort ? "" : ":\($0)" } ?? ""
+            let hostPart = host.contains(":") ? "[\(host)]" : host
+            urlRequest.setValue("\(scheme)://\(hostPart)\(portPart)", forHTTPHeaderField: "Origin")
+        }
+        if let body {
+            urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            urlRequest.httpBody = try JSONEncoder().encode(body)
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: urlRequest)
+        } catch {
+            throw FirewallRequestError(code: "unavailable")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+
+        if (200...299).contains(status) {
+            if let parsed = try? JSONDecoder().decode(FirewallStatus.self, from: data) {
+                return parsed
+            }
+            throw FirewallRequestError(code: json?["policy"] != nil ? "upgrade_required" : "unavailable")
+        }
+
+        if status == 401, allowRelogin,
+           let server = ServerManager.shared.selectedServer,
+           server.autoLogin,
+           let username = server.username,
+           let password = ServerManager.shared.getPassword(for: server.id) {
+            let success = await performSharedLogin(urlString: server.url, credentials: [
+                "username": username,
+                "password": password
+            ], serverId: server.id, rememberPassword: server.rememberPassword, autoLogin: server.autoLogin)
+            if success {
+                return try await firewallRequest(method: method, body: body, allowRelogin: false)
+            }
+        }
+
+        let raw = json?["error"] as? String
+        let code: String
+        switch raw {
+        case "request", "invalid": code = "invalid_request"
+        case "Unauthorized", "Invalid token": code = "unauthorized"
+        case let value? where Self.firewallErrorCodes.contains(value): code = value
+        default:
+            switch status {
+            case 401: code = "unauthorized"
+            case 403: code = "forbidden"
+            case 404: code = "not_supported"
+            case 413: code = "request_size"
+            case 415: code = "unsupported_media_type"
+            default: code = "unavailable"
+            }
+        }
+        throw FirewallRequestError(code: code)
     }
 
     // Fetch lightweight dashboard data for a server without changing the
